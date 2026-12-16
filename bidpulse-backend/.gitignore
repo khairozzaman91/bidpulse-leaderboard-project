@@ -1,0 +1,6 @@
+.env
+*.exe
+*.out
+/bin/
+vendor/
+coverage.out
