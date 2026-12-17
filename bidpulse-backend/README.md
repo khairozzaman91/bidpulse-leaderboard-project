@@ -127,3 +127,22 @@ A live **Pay-to-Rank** product launch, deal discovery, and competitive leaderboa
    - Allow a maximum of **5 different product URLs per user/IP within 24 hours**.
    - Enforce a **24-hour cooldown on the same URL** so an identical URL can only be submitted once every 24 hours.
 3. **Total Bid Count (`bid_count`) in API Responses:** Expose the total number of confirmed bids placed on each listing alongside `clicks_count` and `boost_count`.
+
+# Auth & Migration Testing Note
+
+## 1. Changes Made Today
+- Added `users` table and `user_id` ownership columns/indexes (`listings`, `bid_transactions`) in `migrations/001_init.sql`.
+- Added automatic startup migration runner in `internal/infrastructure/database/migrate.go` tracked via `schema_migrations`.
+- Wired `database.RunMigrations(db, "migrations")` into `cmd/api/main.go` after DB initialization.
+- Verified JWT-based authentication flow (`/api/v1/auth/register`, `/api/v1/auth/login`, `/api/v1/auth/me`).
+
+## 2. Postman Test Checklist (Completed)
+- **Register (`POST /api/v1/auth/register`)**: Sent JSON `{ "email": "...", "password": "..." }` -> `201 Created`.
+- **Login (`POST /api/v1/auth/login`)**: Sent credentials -> `200 OK` with Bearer JWT token.
+- **Protected Profile (`GET /api/v1/auth/me`)**:
+  - With `Authorization: Bearer <token>` -> `200 OK` returning authenticated user details.
+  - Without token / invalid token -> `401 Unauthorized`.
+- **Multi-User Session Check**: Verified separate tokens for different test users (`User A` and `User B`).
+
+## 3. Next Step
+- Enforce `user_id` ownership on listing/bid creation and filter user-specific endpoints with `WHERE user_id = $1` so users only view/manage their own data.

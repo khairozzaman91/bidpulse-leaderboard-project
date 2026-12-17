@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func NewRouter(h *handler.BidHandler, cfg *config.Config) *gin.Engine {
+func NewRouter(h *handler.BidHandler, authHandler *handler.AuthHandler, cfg *config.Config) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
 	r.Use(middleware.SecurityHeaders(cfg.AllowedOrigin))
@@ -21,6 +21,15 @@ func NewRouter(h *handler.BidHandler, cfg *config.Config) *gin.Engine {
 
 	v1 := r.Group("/api/v1")
 	{
+		// Auth routes
+		authGroup := v1.Group("/auth")
+		{
+			authGroup.POST("/register", middleware.RateLimit(15, time.Minute), authHandler.Register)
+			authGroup.POST("/login", middleware.RateLimit(20, time.Minute), authHandler.Login)
+			authGroup.GET("/me", middleware.RequireAuth(cfg.JWTSecret), authHandler.Me)
+		}
+
+		// Leaderboard & bidding routes
 		v1.GET("/leaderboard", middleware.RateLimit(120, time.Minute), h.GetLeaderboard)
 		v1.POST("/bids/checkout", middleware.RateLimit(15, time.Minute), h.CreateCheckout)
 		v1.POST("/listings/:id/boost", middleware.RateLimit(30, time.Minute), h.BoostListing)

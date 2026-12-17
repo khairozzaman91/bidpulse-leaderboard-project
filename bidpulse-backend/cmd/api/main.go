@@ -31,7 +31,7 @@ func main() {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	// 2. Initialize Infrastructure (PostgreSQL)
+	// 2. Initialize Infrastructure (PostgreSQL) & Run Migrations
 	db, err := database.NewPostgres(cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("failed to connect database: %v", err)
@@ -42,8 +42,13 @@ func main() {
 		}
 	}()
 
+	if err := database.RunMigrations(db, "migrations"); err != nil {
+		log.Fatalf("database migration failed: %v", err)
+	}
+
 	// 3. Wire Persistence & Security Infrastructure
 	listingRepo := persistence.NewPostgresListingRepo(db)
+	userRepo := persistence.NewPostgresUserRepo(db)
 	metadataFetcher := security.NewSSRFSafeFetcher()
 
 	// 4. Wire Application Use Cases
@@ -51,7 +56,8 @@ func main() {
 
 	// 5. Wire HTTP Delivery Handlers & Router
 	bidHandler := handler.NewBidHandler(bidUseCase)
-	router := httpDelivery.NewRouter(bidHandler, cfg)
+	authHandler := handler.NewAuthHandler(userRepo, cfg.JWTSecret)
+	router := httpDelivery.NewRouter(bidHandler, authHandler, cfg)
 
 	// 6. Configure HTTP Server with Timeouts
 	srv := &http.Server{

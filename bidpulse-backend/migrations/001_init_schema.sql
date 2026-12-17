@@ -1,7 +1,18 @@
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
+-- 1. Users table (for Auth & Privacy)
+CREATE TABLE IF NOT EXISTS users (
+    id            BIGSERIAL    PRIMARY KEY,
+    email         TEXT         NOT NULL UNIQUE,
+    password_hash TEXT         NOT NULL,
+    role          TEXT         NOT NULL DEFAULT 'user',
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+-- 2. Listings table (linked to users)
 CREATE TABLE IF NOT EXISTS listings (
     id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id           BIGINT       REFERENCES users(id) ON DELETE SET NULL,
     title             VARCHAR(80)  NOT NULL,
     tagline           VARCHAR(100) NOT NULL,
     url               TEXT         NOT NULL UNIQUE,
@@ -22,8 +33,13 @@ CREATE TABLE IF NOT EXISTS listings (
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE listings
+    ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES users(id) ON DELETE SET NULL;
+
+-- 3. Bid Transactions table (linked to users & listings)
 CREATE TABLE IF NOT EXISTS bid_transactions (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id          BIGINT       REFERENCES users(id) ON DELETE SET NULL,
     listing_id       UUID         NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
     amount_usd       INTEGER      NOT NULL CHECK (amount_usd > 0),
     gateway_order_id VARCHAR(120) NOT NULL UNIQUE,
@@ -31,14 +47,25 @@ CREATE TABLE IF NOT EXISTS bid_transactions (
     created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE bid_transactions
+    ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES users(id) ON DELETE SET NULL;
+
+-- 4. Listing Boosts table
 CREATE TABLE IF NOT EXISTS listing_boosts (
-    id           BIGSERIAL    PRIMARY KEY,
-    listing_id   UUID         NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+    id            BIGSERIAL    PRIMARY KEY,
+    listing_id    UUID         NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
     voter_ip_hash VARCHAR(128) NOT NULL,
-    boosted_date DATE         NOT NULL DEFAULT CURRENT_DATE,
-    created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    boosted_date  DATE         NOT NULL DEFAULT CURRENT_DATE,
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     UNIQUE (listing_id, voter_ip_hash, boosted_date)
 );
+
+-- Indexes
+CREATE INDEX IF NOT EXISTS idx_users_email
+    ON users (email);
+
+CREATE INDEX IF NOT EXISTS idx_listings_user_id
+    ON listings (user_id);
 
 CREATE INDEX IF NOT EXISTS idx_listings_daily_rank
     ON listings (daily_spent DESC, last_bid_at ASC)
@@ -58,3 +85,6 @@ CREATE INDEX IF NOT EXISTS idx_listings_category
 
 CREATE INDEX IF NOT EXISTS idx_bid_transactions_listing_id
     ON bid_transactions (listing_id);
+
+CREATE INDEX IF NOT EXISTS idx_bid_transactions_user_id
+    ON bid_transactions (user_id);
