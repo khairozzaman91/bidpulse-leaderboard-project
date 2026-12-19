@@ -1512,7 +1512,8 @@ async function fetchLeaderboard(board = "daily", category) {
         cache: "no-store"
     });
     if (!res.ok) {
-        throw new Error("Failed to load leaderboard");
+        const text = await res.text().catch(()=>"");
+        throw new Error(`Failed to load leaderboard (${res.status}): ${text}`);
     }
     const json = await res.json();
     return Array.isArray(json.data) ? json.data : [];

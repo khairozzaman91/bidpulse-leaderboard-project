@@ -21,8 +21,9 @@ export async function fetchLeaderboard(
     cache: "no-store",
   });
 
-  if (!res.ok) {
-    throw new Error("Failed to load leaderboard");
+ if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Failed to load leaderboard (${res.status}): ${text}`);
   }
 
   const json = await res.json();
