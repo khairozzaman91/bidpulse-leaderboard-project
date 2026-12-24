@@ -8,71 +8,87 @@ import {
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1";
 
+interface ApiEnvelope<T> {
+  success?: boolean;
+  message?: string;
+  error?: string;
+  data?: T;
+}
+
+async function requestJson<T>(
+  path: string,
+  init?: RequestInit
+): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers || {}),
+    },
+  });
+
+  const rawText = await res.text().catch(() => "");
+  let parsed: ApiEnvelope<T> | null = null;
+
+  if (rawText) {
+    try {
+      parsed = JSON.parse(rawText) as ApiEnvelope<T>;
+    } catch {
+      if (!res.ok) {
+        throw new Error(`Request failed (${res.status}): ${rawText}`);
+      }
+      throw new Error("Invalid JSON response from server");
+    }
+  }
+
+  if (!res.ok || parsed?.success === false) {
+    const detail = parsed?.error ? `: ${parsed.error}` : "";
+    throw new Error(
+      `${parsed?.message || `Request failed (${res.status})`}${detail}`
+    );
+  }
+
+  return (parsed?.data as T) ?? (parsed as unknown as T);
+}
+
 export async function fetchLeaderboard(
   board: BoardType = "daily",
-  category?: string
+  category?: string,
+  signal?: AbortSignal
 ): Promise<Listing[]> {
   const params = new URLSearchParams({ board });
   if (category && category !== "all") {
     params.append("category", category);
   }
 
-  const res = await fetch(`${API_BASE}/leaderboard?${params.toString()}`, {
-    cache: "no-store",
-  });
+  const data = await requestJson<Listing[]>(
+    `/leaderboard?${params.toString()}`,
+    { cache: "no-store", signal }
+  );
 
- if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Failed to load leaderboard (${res.status}): ${text}`);
-  }
-
-  const json = await res.json();
-  return Array.isArray(json.data) ? json.data : [];
+  return Array.isArray(data) ? data : [];
 }
 
-export async function createBidCheckout(
+export function createBidCheckout(
   payload: CheckoutPayload
 ): Promise<CheckoutResponse> {
-  const res = await fetch(`${API_BASE}/bids/checkout`, {
+  return requestJson<CheckoutResponse>("/bids/checkout", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-
-  const json = await res.json();
-  if (!res.ok || !json.success) {
-    throw new Error(json.message || "Checkout failed");
-  }
-
-  return json.data;
 }
 
-export async function confirmSandboxPayment(orderId: string): Promise<Listing> {
-  const res = await fetch(`${API_BASE}/webhooks/sandbox-pay`, {
+export function confirmSandboxPayment(orderId: string): Promise<Listing> {
+  return requestJson<Listing>("/webhooks/sandbox-pay", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ order_id: orderId }),
   });
-
-  const json = await res.json();
-  if (!res.ok || !json.success) {
-    throw new Error(json.message || "Payment confirmation failed");
-  }
-
-  return json.data;
 }
 
-export async function boostListing(id: string): Promise<{ boost_count: number }> {
-  const res = await fetch(`${API_BASE}/listings/${id}/boost`, {
+export function boostListing(id: string): Promise<{ boost_count: number }> {
+  return requestJson<{ boost_count: number }>(`/listings/${id}/boost`, {
     method: "POST",
   });
-
-  const json = await res.json();
-  if (!res.ok || !json.success) {
-    throw new Error(json.message || "Already boosted today");
-  }
-
-  return json.data;
 }
 
 export async function trackListingClick(id: string): Promise<void> {

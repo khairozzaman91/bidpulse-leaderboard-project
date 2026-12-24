@@ -4,6 +4,8 @@ import React, {
   createContext,
   useContext,
   useEffect,
+  useMemo,
+  useRef,
   useState,
   useCallback,
 } from "react";
@@ -31,6 +33,7 @@ interface AppContextType {
 
   listings: Listing[];
   loadingListings: boolean;
+  listingsError: string | null;
   refreshListings: () => Promise<void>;
 
   newlyPaidListingId: string | null;
@@ -48,6 +51,14 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+function getLocalDateKey(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserSession | null>(null);
   const [todayVisitors, setTodayVisitors] = useState<number>(128);
@@ -58,6 +69,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [listings, setListings] = useState<Listing[]>([]);
   const [loadingListings, setLoadingListings] = useState<boolean>(true);
+  const [listingsError, setListingsError] = useState<string | null>(null);
   const [newlyPaidListingId, setNewlyPaidListingId] = useState<string | null>(
     null
   );
@@ -65,6 +77,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [paymentLogs, setPaymentLogs] = useState<UserPaymentLog[]>([]);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState<boolean>(false);
+
+  const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Restore session, visitor count, and SHA-256 card payment logs
   useEffect(() => {
@@ -82,8 +97,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch {}
     }
 
-    // Track daily visitor count per browser session
-    const todayKey = `bidpulse_visitors_${new Date().toISOString().slice(0, 10)}`;
+    // Track daily visitor count per browser session using local date
+    const todayKey = `bidpulse_visitors_${getLocalDateKey()}`;
     const storedCount = Number(localStorage.getItem(todayKey) || "128");
     const visitedInSession = sessionStorage.getItem("bidpulse_session_counted");
 
@@ -98,82 +113,118 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshListings = useCallback(async () => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    const seq = ++requestSeqRef.current;
     setLoadingListings(true);
+    setListingsError(null);
+
     try {
-      const data = await fetchLeaderboard(board, category);
+      const data = await fetchLeaderboard(board, category, controller.signal);
+      if (seq !== requestSeqRef.current) return;
       setListings(data);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      const message =
+        err instanceof Error ? err.message : "Failed to fetch leaderboard";
       console.error("Failed to fetch leaderboard:", err);
+      setListingsError(message);
       setListings([]);
     } finally {
-      setLoadingListings(false);
+      if (seq === requestSeqRef.current) {
+        setLoadingListings(false);
+      }
     }
   }, [board, category]);
 
   useEffect(() => {
     refreshListings();
+    return () => {
+      abortControllerRef.current?.abort();
+    };
   }, [refreshListings]);
 
-  const login = (name: string, email: string) => {
+  const login = useCallback((name: string, email: string) => {
     const session = { name: name.trim(), email: email.trim().toLowerCase() };
     setUser(session);
     localStorage.setItem("bidpulse_user", JSON.stringify(session));
     setIsAuthModalOpen(false);
     setIsSubmitModalOpen(true);
-  };
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     setUser(null);
     localStorage.removeItem("bidpulse_user");
-  };
+  }, []);
 
-  const addPaymentLog = (log: UserPaymentLog) => {
+  const addPaymentLog = useCallback((log: UserPaymentLog) => {
     setPaymentLogs((prev) => {
       const updated = [log, ...prev];
       localStorage.setItem("bidpulse_payment_logs", JSON.stringify(updated));
       return updated;
     });
-  };
+  }, []);
 
   // Gate bidding behind login
-  const openSubmitFlow = () => {
+  const openSubmitFlow = useCallback(() => {
     if (!user) {
       setIsAuthModalOpen(true);
     } else {
       setIsSubmitModalOpen(true);
     }
-  };
+  }, [user]);
 
-  return (
-    <AppContext.Provider
-      value={{
-        user,
-        login,
-        logout,
-        todayVisitors,
-        searchQuery,
-        setSearchQuery,
-        board,
-        setBoard,
-        category,
-        setCategory,
-        listings,
-        loadingListings,
-        refreshListings,
-        newlyPaidListingId,
-        setNewlyPaidListingId,
-        paymentLogs,
-        addPaymentLog,
-        isAuthModalOpen,
-        setIsAuthModalOpen,
-        isSubmitModalOpen,
-        setIsSubmitModalOpen,
-        openSubmitFlow,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
+  const value = useMemo<AppContextType>(
+    () => ({
+      user,
+      login,
+      logout,
+      todayVisitors,
+      searchQuery,
+      setSearchQuery,
+      board,
+      setBoard,
+      category,
+      setCategory,
+      listings,
+      loadingListings,
+      listingsError,
+      refreshListings,
+      newlyPaidListingId,
+      setNewlyPaidListingId,
+      paymentLogs,
+      addPaymentLog,
+      isAuthModalOpen,
+      setIsAuthModalOpen,
+      isSubmitModalOpen,
+      setIsSubmitModalOpen,
+      openSubmitFlow,
+    }),
+    [
+      user,
+      login,
+      logout,
+      todayVisitors,
+      searchQuery,
+      board,
+      category,
+      listings,
+      loadingListings,
+      listingsError,
+      refreshListings,
+      newlyPaidListingId,
+      paymentLogs,
+      addPaymentLog,
+      isAuthModalOpen,
+      isSubmitModalOpen,
+      openSubmitFlow,
+    ]
   );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 
 export function useApp() {

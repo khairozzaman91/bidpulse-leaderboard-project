@@ -3,12 +3,14 @@
 import React, { useMemo } from "react";
 import { useApp } from "@/context/AppContext";
 import ListingCard from "./ListingCard";
-import { Sparkles, SearchX } from "lucide-react";
+import { Sparkles, SearchX, RotateCcw } from "lucide-react";
 
 export default function LeaderboardList() {
   const {
     listings,
     loadingListings,
+    listingsError,
+    refreshListings,
     board,
     searchQuery,
     newlyPaidListingId,
@@ -36,6 +38,27 @@ export default function LeaderboardList() {
             className="h-28 animate-pulse rounded-2xl border border-sky-100 bg-white/80 p-5"
           />
         ))}
+      </div>
+    );
+  }
+
+  if (listingsError) {
+    return (
+      <div className="flex flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50/70 px-6 py-12 text-center">
+        <h3 className="text-base font-bold text-rose-900">
+          Failed to load leaderboard
+        </h3>
+        <p className="mt-1 max-w-md text-sm text-rose-700">{listingsError}</p>
+        <button
+          type="button"
+          onClick={() => {
+            void refreshListings();
+          }}
+          className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-rose-700 cursor-pointer"
+        >
+          <RotateCcw className="h-4 w-4" />
+          <span>Retry</span>
+        </button>
       </div>
     );
   }

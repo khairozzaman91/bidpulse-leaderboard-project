@@ -37,6 +37,7 @@ export default function ListingCard({
   const [clicksCount, setClicksCount] = useState<number>(listing.clicks_count);
   const [boosting, setBoosting] = useState<boolean>(false);
   const [boostedToday, setBoostedToday] = useState<boolean>(false);
+  const [boostError, setBoostError] = useState<string>("");
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
   const [imgError, setImgError] = useState<boolean>(false);
 
@@ -45,12 +46,22 @@ export default function ListingCard({
   const handleBoost = async () => {
     if (boosting || boostedToday) return;
     setBoosting(true);
+    setBoostError("");
     try {
       const res = await boostListing(listing.id);
-      setBoostCount(res.boost_count);
+      if (typeof res?.boost_count === "number") {
+        setBoostCount(res.boost_count);
+      } else {
+        setBoostCount((prev) => prev + 1);
+      }
       setBoostedToday(true);
-    } catch {
-      setBoostedToday(true);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not boost right now";
+      if (message.toLowerCase().includes("already boosted")) {
+        setBoostedToday(true);
+      }
+      setBoostError(message);
     } finally {
       setBoosting(false);
     }
@@ -178,6 +189,12 @@ export default function ListingCard({
                 </span>
               )}
             </div>
+
+            {boostError && (
+              <p className="mt-2 text-xs font-semibold text-rose-600">
+                {boostError}
+              </p>
+            )}
           </div>
         </div>
 

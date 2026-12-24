@@ -6,6 +6,7 @@ import (
 	"bidpulse-backend/pkg/utils"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -93,7 +94,20 @@ func (h *BidHandler) PaymentWebhook(c *gin.Context) {
 
 	updated, err := h.uc.ConfirmPaymentWebhook(c.Request.Context(), rawBody, sig, payload.OrderID)
 	if err != nil {
-		utils.JSONError(c, http.StatusUnauthorized, err.Error(), "webhook_rejected")
+		status := http.StatusBadRequest
+		code := "webhook_failed"
+		switch {
+		case errors.Is(err, domain.ErrInvalidSignature):
+			status = http.StatusUnauthorized
+			code = "webhook_rejected"
+		case errors.Is(err, domain.ErrDuplicateWebhook):
+			status = http.StatusConflict
+			code = "duplicate_webhook"
+		case errors.Is(err, domain.ErrListingNotFound):
+			status = http.StatusNotFound
+			code = "listing_not_found"
+		}
+		utils.JSONError(c, status, err.Error(), code)
 		return
 	}
 	utils.JSONSuccess(c, http.StatusOK, "Payment verified", updated)
@@ -123,6 +137,8 @@ func (h *BidHandler) TrackClick(c *gin.Context) {
 		utils.JSONError(c, http.StatusBadRequest, "Invalid listing ID", err.Error())
 		return
 	}
-	_ = h.uc.TrackClick(c.Request.Context(), id)
+	if err := h.uc.TrackClick(c.Request.Context(), id); err != nil {
+		log.Printf("track click failed for listing %s: %v", id, err)
+	}
 	utils.JSONSuccess(c, http.StatusOK, "Click recorded", nil)
 }

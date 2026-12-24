@@ -81,7 +81,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
 	user, err := h.repo.FindByEmail(c.Request.Context(), req.Email)
-	if err != nil || !auth.CheckPassword(req.Password, user.PasswordHash) {
+	if err != nil || user == nil || !auth.CheckPassword(req.Password, user.PasswordHash) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid email or password"})
 		return
 	}

@@ -1,18 +1,24 @@
 package database
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/jmoiron/sqlx"
 )
 
 func RunMigrations(db *sqlx.DB, migrationsDir string) error {
+	return RunMigrationsContext(context.Background(), db, migrationsDir)
+}
+
+func RunMigrationsContext(ctx context.Context, db *sqlx.DB, migrationsDir string) error {
 	// 1. Track which migrations have already been applied
-	_, err := db.Exec(`
+	_, err := db.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			filename   TEXT        PRIMARY KEY,
 			applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -22,7 +28,7 @@ func RunMigrations(db *sqlx.DB, migrationsDir string) error {
 		return fmt.Errorf("failed to create schema_migrations table: %w", err)
 	}
 
-	// 2. Read all .sql files from migrations folder
+	// 2. Read all .up.sql files (skip .down.sql so rollback SQL never runs as forward migration)
 	entries, err := os.ReadDir(migrationsDir)
 	if err != nil {
 		return fmt.Errorf("failed to read migrations dir %q: %w", migrationsDir, err)
@@ -33,8 +39,12 @@ func RunMigrations(db *sqlx.DB, migrationsDir string) error {
 		if entry.IsDir() {
 			continue
 		}
-		if filepath.Ext(entry.Name()) == ".sql" {
-			files = append(files, entry.Name())
+		name := entry.Name()
+		if strings.HasSuffix(name, ".down.sql") {
+			continue
+		}
+		if strings.HasSuffix(name, ".up.sql") || filepath.Ext(name) == ".sql" {
+			files = append(files, name)
 		}
 	}
 	sort.Strings(files)
@@ -42,7 +52,7 @@ func RunMigrations(db *sqlx.DB, migrationsDir string) error {
 	// 3. Apply each migration once inside a transaction
 	for _, filename := range files {
 		var exists bool
-		if err := db.Get(&exists, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE filename = $1)`, filename); err != nil {
+		if err := db.GetContext(ctx, &exists, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE filename = $1)`, filename); err != nil {
 			return fmt.Errorf("failed checking migration %q: %w", filename, err)
 		}
 		if exists {
@@ -55,17 +65,17 @@ func RunMigrations(db *sqlx.DB, migrationsDir string) error {
 			return fmt.Errorf("failed reading migration %q: %w", filename, err)
 		}
 
-		tx, err := db.Beginx()
+		tx, err := db.BeginTxx(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("failed starting tx for %q: %w", filename, err)
 		}
 
-		if _, err := tx.Exec(string(content)); err != nil {
+		if _, err := tx.ExecContext(ctx, string(content)); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("migration %q failed: %w", filename, err)
 		}
 
-		if _, err := tx.Exec(`INSERT INTO schema_migrations (filename) VALUES ($1)`, filename); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (filename) VALUES ($1)`, filename); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("failed recording migration %q: %w", filename, err)
 		}

@@ -42,7 +42,10 @@ func main() {
 		}
 	}()
 
-	if err := database.RunMigrations(db, "migrations"); err != nil {
+	migCtx, migCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer migCancel()
+
+	if err := database.RunMigrationsContext(migCtx, db, "migrations"); err != nil {
 		log.Fatalf("database migration failed: %v", err)
 	}
 
@@ -70,19 +73,28 @@ func main() {
 	}
 
 	// 7. Start Server in Background Goroutine
+	srvErrCh := make(chan error, 1)
 	go func() {
 		log.Printf("bidpulse-backend starting on :%s [mode=%s]", cfg.Port, cfg.PaymentMode)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("server failed: %v", err)
+			srvErrCh <- err
 		}
+		close(srvErrCh)
 	}()
 
-	// 8. Graceful Shutdown on SIGINT / SIGTERM
+	// 8. Graceful Shutdown on SIGINT / SIGTERM or Server Error
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	<-ctx.Done()
-	log.Println("Shutdown signal received, draining active requests...")
+	select {
+	case err := <-srvErrCh:
+		if err != nil {
+			log.Fatalf("server failed: %v", err)
+		}
+		return
+	case <-ctx.Done():
+		log.Println("Shutdown signal received, draining active requests...")
+	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

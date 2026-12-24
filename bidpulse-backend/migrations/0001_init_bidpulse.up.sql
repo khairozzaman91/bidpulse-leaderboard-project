@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
 
 -- 2. Listings table (linked to users)
 CREATE TABLE IF NOT EXISTS listings (
-    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    id                UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id           BIGINT       REFERENCES users(id) ON DELETE SET NULL,
     title             VARCHAR(80)  NOT NULL,
     tagline           VARCHAR(100) NOT NULL,
@@ -33,12 +33,9 @@ CREATE TABLE IF NOT EXISTS listings (
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
 
-ALTER TABLE listings
-    ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES users(id) ON DELETE SET NULL;
-
 -- 3. Bid Transactions table (linked to users & listings)
 CREATE TABLE IF NOT EXISTS bid_transactions (
-    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    id               UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id          BIGINT       REFERENCES users(id) ON DELETE SET NULL,
     listing_id       UUID         NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
     amount_usd       INTEGER      NOT NULL CHECK (amount_usd > 0),
@@ -46,9 +43,6 @@ CREATE TABLE IF NOT EXISTS bid_transactions (
     status           VARCHAR(20)  NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed')),
     created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
-
-ALTER TABLE bid_transactions
-    ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES users(id) ON DELETE SET NULL;
 
 -- 4. Listing Boosts table
 CREATE TABLE IF NOT EXISTS listing_boosts (

@@ -20,8 +20,9 @@ export const CATEGORIES = [
   { id: "ai-agents", label: "AI" },
   { id: "saas", label: "SaaS" },
   { id: "dev-tools", label: "Dev Tools" },
+  { id: "marketing-seo", label: "Marketing & SEO" },
   { id: "design", label: "Design" },
-  { id: "mobile-app", label: "Mobile App" },
+  { id: "productivity", label: "Productivity" },
 ];
 
 export default function FilterBar() {
